@@ -1180,15 +1180,30 @@ async function initMic(){
     const src = actx.createMediaStreamSource(stream);
     an = actx.createAnalyser(); an.fftSize = 2048; an.smoothingTimeConstant = 0; an.minDecibels = -110; an.maxDecibels = -20;
     src.connect(an);
-    sp = actx.createScriptProcessor(2048, 1, 1);
-    const mute = actx.createGain(); mute.gain.value = 0;
-    src.connect(sp); sp.connect(mute); mute.connect(actx.destination);
+    const mute = actx.createGain(); mute.gain.value = 0; mute.connect(actx.destination);
     ring = new Float32Array(Math.round(sr*3));
-    sp.onaudioprocess = e => {
-      const d = e.inputBuffer.getChannelData(0);
+    const onBlock = d => {
       for (let i = 0; i < d.length; i++){ ring[ringPos] = d[i]; ringPos = (ringPos + 1) % ring.length; }
-      if (rec) rec.push(new Float32Array(d));
+      if (rec) rec.push(d);
     };
+    /* captura en el hilo de audio (AudioWorklet): no se pierden muestras aunque la pantalla esté ocupada.
+       Si el navegador no lo permite, se usa el método anterior (ScriptProcessor). */
+    let ok = false;
+    if (actx.audioWorklet && window.AudioWorkletNode){
+      try {
+        const code = "class C extends AudioWorkletProcessor{constructor(){super();this.b=new Float32Array(2048);this.n=0}process(i){const c=i[0]&&i[0][0];if(c){for(let k=0;k<c.length;k++){this.b[this.n++]=c[k];if(this.n===2048){this.port.postMessage(this.b,[this.b.buffer]);this.b=new Float32Array(2048);this.n=0}}}return true}}registerProcessor('mtv-captura',C);";
+        const url = URL.createObjectURL(new Blob([code], {type: "application/javascript"}));
+        await actx.audioWorklet.addModule(url); URL.revokeObjectURL(url);
+        sp = new AudioWorkletNode(actx, "mtv-captura", {numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1]});
+        sp.port.onmessage = e => onBlock(e.data);
+        src.connect(sp); sp.connect(mute); ok = true;
+      } catch(e){ ok = false; }
+    }
+    if (!ok){
+      sp = actx.createScriptProcessor(2048, 1, 1);
+      src.connect(sp); sp.connect(mute);
+      sp.onaudioprocess = e => onBlock(new Float32Array(e.inputBuffer.getChannelData(0)));
+    }
     tbuf = new Float32Array(an.fftSize); fbuf = new Float32Array(an.frequencyBinCount);
     return true;
   } catch(e){ return false; }
@@ -2160,7 +2175,7 @@ $("peLink").addEventListener("click", async () => {
   readEditor(); savePlan();
   if (!plan.pcode){ $("peNote").textContent = "Poné un código del paciente antes de copiar el link."; $("peCode").focus(); return; }
   const pl = Object.assign({}, plan); delete pl.pcode;
-  const url = location.origin + location.pathname + "?plan=" + b64e(JSON.stringify({v: 1, p: pl, c: plan.pcode}));
+  const url = location.origin + location.pathname + "#plan=" + b64e(JSON.stringify({v: 1, p: pl, c: plan.pcode}));
   const pls = store.get("plans", {}); pls[plan.pcode] = {p: JSON.parse(JSON.stringify(plan)), date: today()}; store.set("plans", pls); renderPlList(plan.pcode);
   try { await navigator.clipboard.writeText(url); $("peNote").textContent = "Link copiado y plan guardado en «Mis pacientes». Mandáselo al paciente por WhatsApp: al abrirlo se carga este plan con el código " + plan.pcode + "."; }
   catch(e){ $("peNote").textContent = "No se pudo copiar. Link: " + url; }
@@ -2212,14 +2227,22 @@ function loadPlanQ(q, c0){
   } catch(e){ return false; }
 }
 (function(){
-  const q = new URLSearchParams(location.search).get("plan");
+  /* el plan viaja después de «#» (no llega al servidor); se aceptan también los links viejos con «?plan=» */
+  const q = new URLSearchParams(location.hash.slice(1)).get("plan") || new URLSearchParams(location.search).get("plan");
   if (!q) return;
   loadPlanQ(q);
   try { history.replaceState(null, "", location.pathname); } catch(e){}
 })();
+/* si la app ya estaba abierta y se abre un link con «#plan=», cambiar el «#» no recarga la página: se carga acá */
+window.addEventListener("hashchange", () => {
+  const q = new URLSearchParams(location.hash.slice(1)).get("plan");
+  if (!q) return;
+  loadPlanQ(q);
+  try { history.replaceState(null, "", location.pathname); } catch(e){}
+});
 $("npGo").addEventListener("click", () => {
   const t = $("npIn").value.trim(); let q = null;
-  try { q = new URL(t).searchParams.get("plan"); } catch(e){ const m = t.match(/[?&]plan=([^&\s]+)/); if (m) try { q = decodeURIComponent(m[1]); } catch(e2){} }
+  try { const u = new URL(t); q = new URLSearchParams(u.hash.slice(1)).get("plan") || u.searchParams.get("plan"); } catch(e){ const m = t.match(/[?&#]plan=([^&\s]+)/); if (m) try { q = decodeURIComponent(m[1]); } catch(e2){} }
   if (!q || !loadPlanQ(q)) $("npNote").textContent = "No reconozco ese link. Copiá el link completo que te mandó tu fono y probá de nuevo.";
 });
 
