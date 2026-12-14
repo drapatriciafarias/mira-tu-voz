@@ -44,7 +44,7 @@ main{max-width:860px;margin:0 auto;padding:14px max(3vw,12px) 28px}
 .panel h2{font:700 20px/1.15 "Red Hat Display",sans-serif;margin:0 0 6px}
 .panel p{margin:4px 0 10px;color:var(--soft)}
 .row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
-button.b{font:700 16px "Red Hat Text",sans-serif;min-height:46px;padding:8px 18px;border-radius:12px;border:1px solid var(--line);background:var(--panel);color:var(--ink);cursor:pointer}
+button.b,a.b{font:700 16px "Red Hat Text",sans-serif;min-height:46px;padding:8px 18px;border-radius:12px;border:1px solid var(--line);background:var(--panel);color:var(--ink);cursor:pointer}
 button.p{background:var(--mag);border-color:var(--mag);color:#fff}
 button:focus-visible{outline:3px solid #ffb000;outline-offset:2px}
 button:disabled{opacity:.5}
@@ -642,6 +642,8 @@ h3.ch{font:700 16px "Red Hat Display",sans-serif;margin:16px 0 6px}
     <h2>Para el terapeuta</h2>
     <p class="note" style="margin-top:0">Qué mide cada parte, cómo lo calcula la app y en qué trabajos se basa. Los valores dependen del celular, la distancia y la sala: sirven para seguir a un mismo paciente con el mismo equipo, no para diagnosticar.</p>
 
+    <p style="margin:0 0 14px"><a class="b p" href="manual.pdf" target="_blank" rel="noopener" style="text-decoration:none;display:inline-flex;align-items:center;justify-content:center">📄 Manual para el terapeuta (PDF)</a></p>
+
     <div class="warnbox" style="border-left-color:#0c8599;background:light-dark(#e7f5ff,#10273a)"><b>Marco de la app.</b> Toda la organización de las tareas, y sobre todo la propuesta de ejercicios, se basa en la taxonomía de la terapia de voz de Van Stan et al. (2015). Recomendamos leerla antes de armar los planes: el texto completo es de acceso libre en PubMed Central (<a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC6195037/" target="_blank" rel="noopener">PMC6195037</a>).</div>
     <h3>La taxonomía en pocas palabras</h3>
     <p>Van Stan et al. (2015) proponen clasificar lo que ocurre en una sesión de terapia de voz con un vocabulario común. Distinguen intervenciones directas, que cambian la conducta vocal a través de la ejecución motora y la retroalimentación sensorial, e indirectas, como la educación y el asesoramiento. Las directas se agrupan en cinco subsistemas: auditivo, función vocal, somatosensorial, musculoesquelético y respiratorio. Cada herramienta orienta la atención del paciente hacia un aspecto por vez (un «grado de libertad»); sumar un segundo foco al mismo tiempo vuelve la tarea más exigente. Una tarea terapéutica combina una herramienta con una estructura de entrega: cómo se practica, con qué retroalimentación y si se hace en sesión o en casa. Además, puede ser de actividad (ejecución aislada) o de participación (uso en la vida diaria). La app usa este marco para ordenar los ejercicios y para el foco transversal. Para las definiciones completas, consultá el artículo original.</p>
@@ -856,7 +858,7 @@ h3.ch{font:700 16px "Red Hat Display",sans-serif;margin:16px 0 6px}
     <p class="note">Citas y referencias en formato APA, 7.ª edición.</p>
 
     <p class="note">Herramienta de seguimiento y biofeedback. No es un dispositivo de diagnóstico.</p>
-    <div class="row" style="margin-top:12px"><button class="b p" id="thClose">Cerrar</button></div>
+    <div class="row" style="margin-top:12px"><button class="b p" id="thClose">Cerrar</button><a class="b" href="manual.pdf" target="_blank" rel="noopener" style="text-decoration:none;display:inline-flex;align-items:center;justify-content:center">Manual (PDF)</a></div>
   </div>
 </div>
 
