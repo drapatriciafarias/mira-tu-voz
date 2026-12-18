@@ -700,7 +700,7 @@ h3.ch{font:700 16px "Red Hat Display",sans-serif;margin:16px 0 6px}
     </ul>
 
     <h3>Calidad vocal (CPPS)</h3>
-    <p>La prominencia del pico cepstral suavizado (CPPS) se propuso como correlato acústico de la voz soplada (Hillenbrand y Houde, 1996). La app reproduce el procedimiento de Praat (Boersma y Weenink, 2025): PowerCepstrogram 60 / 0,002 / 5000 / 50; CPPS con suavizado de 0,01 s y 0,001 s, búsqueda de 60 a 330 Hz y recta de tendencia robusta. Es una traducción fiel del código fuente de Praat 6.4: comparada con Praat 6.4.27 en 4 grabaciones reales (vocal normal, vocal soplada y frase), la diferencia fue menor a 0,005 dB. Las mediciones hechas antes de diciembre de 2026 usaban un cálculo aproximado y figuran como «escala anterior». Vocal: se descartan los primeros 0,45 s y los últimos 0,15 s. Frase por defecto: «Ayer al mediodía vimos a mamá y a la abuela», toda sonora (sin consonantes sordas), como la frase sonora del CAPE-V, para que el CPPS de habla no baje por los segmentos sin voz. No es una frase validada; el fono puede cargar otras en Ajustes. La app compara cada frase sólo con tomas de la misma frase.</p>
+    <p>La prominencia del pico cepstral suavizado (CPPS) se propuso como correlato acústico de la voz soplada (Hillenbrand y Houde, 1996). La app reproduce el procedimiento de Praat (Boersma y Weenink, 2025): PowerCepstrogram 60 / 0,002 / 5000 / 50; CPPS con suavizado de 0,01 s y 0,001 s, búsqueda de 60 a 330 Hz y recta de tendencia robusta. Es una traducción fiel del código fuente de Praat 6.4: comparada con Praat 6.4.27 en 4 grabaciones reales (vocal normal, vocal soplada y frase), la diferencia fue menor a 0,005 dB. Las mediciones hechas antes de diciembre de 2026 usaban un cálculo aproximado y figuran como «escala anterior». Vocal: se descartan los primeros 0,45 s y los últimos 0,15 s. Frase: desde la versión 1.1 se recortan el silencio inicial y el final antes del cálculo, como hace «To TextGrid (silences)» de Praat (intensidad 25 dB por debajo del máximo, tramos de al menos 0,1 s); las pausas internas se mantienen. Sin ese recorte, terminar de leer antes de los 5 s bajaba el valor varios dB. La grabación que se descarga ya está recortada, así que Praat da el mismo valor. Las frases medidas antes del recorte figuran como «sin recorte de silencios» y no se comparan con las nuevas. Frase por defecto: «Ayer al mediodía vimos a mamá y a la abuela», toda sonora (sin consonantes sordas), como la frase sonora del CAPE-V, para que el CPPS de habla no baje por los segmentos sin voz. No es una frase validada; el fono puede cargar otras en Ajustes. La app compara cada frase sólo con tomas de la misma frase.</p>
     <p>Valores de referencia con Praat: Murton et al. (2020) en inglés; Delgado-Hernández et al. (2018) y Núñez-Batalla et al. (2019) en hablantes de español. Dependen del micrófono y de la sala, por eso conviene comparar a cada paciente consigo mismo.</p>
     <h4>Referencias</h4>
     <ul class="ref">
@@ -1145,7 +1145,23 @@ function classifyAttack(a, cfg){
   if (a.rise < cfg.hard) return {key: "golpeado", label: "Golpeado (duro)"};
   return {key: "normal", label: "Normal (simultáneo)"};
 }
-if (typeof module !== "undefined") module.exports = {fft, pitchAC, cpps, attack, classifyAttack, formantTrack, formantsFrame, resamplePraat};
+/* Recorte de silencios al principio y al final (como «To TextGrid (silences)» de Praat:
+   intensidad en cuadros de 10 ms, umbral 25 dB bajo el máximo, tramos sonoros de al menos 0,1 s).
+   Sólo se recortan los extremos; las pausas internas se mantienen. */
+function trimSilence(x, sr){
+  const hop = Math.round(.01*sr), win = Math.round(.03*sr), nF = Math.floor((x.length - win)/hop) + 1;
+  if (nF < 10) return {y: x, start: 0, end: x.length};
+  const db = new Float64Array(nF); let mx = -Infinity;
+  for (let f = 0; f < nF; f++){ let e = 0; const o = f*hop; for (let i = 0; i < win; i++) e += x[o + i]*x[o + i]; db[f] = 10*Math.log10(e/win + 1e-20); if (db[f] > mx) mx = db[f]; }
+  const thr = mx - 25, minRun = 10;
+  let a = -1, b = -1;
+  for (let f = 0, run = 0; f < nF; f++){ run = db[f] >= thr ? run + 1 : 0; if (run >= minRun){ a = f - run + 1; break; } }
+  for (let f = nF - 1, run = 0; f >= 0; f--){ run = db[f] >= thr ? run + 1 : 0; if (run >= minRun){ b = f + run - 1; break; } }
+  if (a < 0 || b <= a) return {y: x, start: 0, end: x.length};
+  const start = Math.max(0, a*hop), end = Math.min(x.length, b*hop + win);
+  return {y: x.subarray(start, end), start, end};
+}
+if (typeof module !== "undefined") module.exports = {fft, pitchAC, cpps, trimSilence, attack, classifyAttack, formantTrack, formantsFrame, resamplePraat};
 
 {
 const $ = id => document.getElementById(id);
@@ -1416,7 +1432,7 @@ async function measureCPPS(kind, btn){
   if (id !== runId) return;
   $("cpStatus").textContent = "Calculando…";
   await wait(30);
-  const cut = kind === "vocal" ? x.subarray(Math.round(.45*sr), x.length - Math.round(.15*sr)) : x;
+  const cut = kind === "vocal" ? x.subarray(Math.round(.45*sr), x.length - Math.round(.15*sr)) : trimSilence(x, sr).y;
   const r = cpps(cut, sr, kind !== "vocal");
   const fs = [];
   for (let s = 0; s + Math.round(.04*sr) < cut.length; s += Math.round(.01*sr)){ const p = pitchAC(cut, sr, s, Math.round(.04*sr), 60, 600); if (p && p.r > .6) fs.push(p.f); }
@@ -1425,7 +1441,7 @@ async function measureCPPS(kind, btn){
   const mean = fs.reduce((a, b) => a + b, 0)/fs.length;
   const st = fs.map(f => 12*Math.log2(f/mean)), sd = Math.sqrt(st.reduce((a, b) => a + b*b, 0)/st.length);
   const phrase = kind === "vocal" ? "" : curPhrase();
-  const prev = [...hist].reverse().find(h => h.type === "cpps" && h.v === 3 && h.task === kind && (kind === "vocal" || ((h.phrase || DEF_PHR[0]) === OLD_PHR ? DEF_PHR[0] : (h.phrase || DEF_PHR[0])) === phrase));
+  const prev = [...hist].reverse().find(h => h.type === "cpps" && h.v === 3 && h.task === kind && (kind === "vocal" || h.trim && ((h.phrase || DEF_PHR[0]) === OLD_PHR ? DEF_PHR[0] : (h.phrase || DEF_PHR[0])) === phrase));
   $("cpStatus").textContent = "";
   $("cpRes").hidden = false;
   $("cpVal").textContent = f1(r.cpps);
@@ -1437,7 +1453,7 @@ async function measureCPPS(kind, btn){
   const fname = `${cfg.code || "SINCODIGO"}_${kind}_${tag}_app${r.cpps.toFixed(2).replace(".", ",")}.wav`;
   lastTake = {x: cut, name: fname};
   $("cpWavNote").textContent = "Podés descargar la grabación para mandársela a tu fono. Queda guardada sólo en este celular.";
-  addHist({type: "cpps", v: 3, task: kind, cpps: +r.cpps.toFixed(2), f0: Math.round(mean), sd: +sd.toFixed(2), file: fname, phrase});
+  addHist({type: "cpps", v: 3, task: kind, ...(kind === "vocal" ? {} : {trim: 1}), cpps: +r.cpps.toFixed(2), f0: Math.round(mean), sd: +sd.toFixed(2), file: fname, phrase});
   drawSpecgram($("cpSg"), cut, 1024, Math.round(sr*.01), 5000);
 }
 let lastTake = null;
@@ -1499,7 +1515,7 @@ $("zBtn").addEventListener("click", e => measureSZ("z", e.currentTarget));
 /* ---------- historial ---------- */
 const fmtDate = d => d.slice(8) + "/" + d.slice(5, 7) + "/" + d.slice(0, 4);
 function describe(h){
-  if (h.type === "cpps") return ["CPPS " + (h.task === "vocal" ? "vocal" : "frase"), f1(h.cpps) + " dB · F0 " + h.f0 + " Hz" + (h.task !== "vocal" && h.phrase ? " · «" + h.phrase.slice(0, 30) + (h.phrase.length > 30 ? "…" : "") + "»" : "") + (h.v === 3 ? "" : " (escala anterior)")];
+  if (h.type === "cpps") return ["CPPS " + (h.task === "vocal" ? "vocal" : "frase"), f1(h.cpps) + " dB · F0 " + h.f0 + " Hz" + (h.task !== "vocal" && h.phrase ? " · «" + h.phrase.slice(0, 30) + (h.phrase.length > 30 ? "…" : "") + "»" : "") + (h.v === 3 ? (h.task !== "vocal" && !h.trim ? " (sin recorte de silencios)" : "") : " (escala anterior)")];
   if (h.type === "ataque") return ["Ataque", h.label + " · " + Math.round(h.rise) + " ms"];
   if (h.type === "tmf") return ["TMF", fmtS(h.secs)];
   if (h.type === "iref") return ["Intensidad", "voz media de referencia grabada"];
@@ -1516,7 +1532,7 @@ function renderHist(){
   $("hBody").innerHTML = hist.slice(-40).reverse().map(h => { const [a, b] = describe(h); return `<tr><td>${fmtDate(h.date)}</td><td>${a}</td><td>${b}</td></tr>`; }).join("") || `<tr><td colspan="3">Todavía no hay registros.</td></tr>`;
   const [g, W, H] = fitCanvas($("hPlot"));
   const css = getComputedStyle(document.body), soft = cssColor("--soft");
-  const pts = hist.filter(h => h.type === "cpps" && h.v === 3);
+  const pts = hist.filter(h => h.type === "cpps" && h.v === 3 && (h.task === "vocal" || h.trim));
   g.fillStyle = soft; g.font = "12px 'Red Hat Text', sans-serif";
   if (pts.length < 2){ g.textAlign = "center"; g.fillText("Hacen falta al menos dos mediciones de CPPS.", W/2, H/2); return; }
   const lo = Math.floor(Math.min(...pts.map(p => p.cpps)) - 1), hi = Math.ceil(Math.max(...pts.map(p => p.cpps)) + 1);
@@ -1544,7 +1560,7 @@ function histText(){
 function histCsv(){
   const head = ["Paciente","Fecha","Prueba","Archivo","Pasaje: rango","Pasaje: salto máx (st)","Pasaje: inestabilidad (st)","Pasaje: cambio H1–H2 (dB/st)","Pasaje: nota del cambio","Pasaje: nota ↑","Pasaje: nota ↓","Pasaje: distancia ↑↓ (st)","CPPS (dB)","F0 (Hz)","Variación F0 (st)","Ataque","Subida (ms)","Soplo previo (ms)","TMF (s)","/s/ (s)","Vocal o /z/ (s)","Cociente s/vocal","Vocal del cociente","Vocales F1/F2 (Hz)","Área /i a u/ (kHz²)","FCR","Masaje CPPS antes","Masaje CPPS después","Masaje F0 antes","Masaje F0 después","Tensión antes","Tensión después","Frase o consigna","Esfuerzo (0–10)","Observaciones","Voz de antes: CPPS (dB)","Voz de antes: esfuerzo","IDV-10 total (0–40)","IDV-10 respuestas (ítems 1 a 10)","EDTV frecuencia (0–48)","EDTV intensidad (0–48)","EDTV total (0–96)","EDTV respuestas frecuencia (1 a 8)","EDTV respuestas intensidad (1 a 8)"];
   const n = v => v == null ? "" : String(v).replace(".", ",");
-  const rows = hist.map(h => [cfg.code || "", h.date, h.type === "cpps" ? "CPPS " + h.task : h.type === "habla" ? "Habla espontánea" : h.type === "sz" ? "s/" + (h.vz || "z") : h.type === "pasaje" ? "Pasaje " + (SND[h.snd] ? SND[h.snd][0] : h.snd) : h.type === "idv" ? "IDV-10 " + (h.stage === "fin" ? "final" : "inicio") : h.type === "edtv" ? "EDTV " + (h.stage === "fin" ? "final" : "inicio") : h.type === "iref" ? "Intensidad: referencia grabada" : h.type, h.file || "", h.type === "pasaje" ? (h.lo || "") + "–" + (h.hi || "") : "", n(h.jump), n(h.inst), n(h.rate), h.note || "", h.nU || "", h.nD || "", h.hys == null ? "" : n(Math.abs(h.hys)), n(h.cpps), n(h.f0), n(h.sd), h.label || "", n(h.rise), n(h.asp), n(h.secs), n(h.s), n(h.z), n(h.ratio), h.type === "sz" ? (h.vz ? "/" + h.vz + "/" : "/z/") : "", h.type === "vocales" ? VOW.filter(k => h.v[k]).map(k => k + " " + h.v[k][0] + "/" + h.v[k][1]).join(" ") : "", h.type === "vocales" && h.area != null ? n(h.area) : "", h.type === "vocales" && h.fcr != null ? n(h.fcr) : "", ...(h.type === "masaje" ? [n(h.pre.cpps), n(h.post.cpps), h.pre.f0, h.post.f0, h.pre.ten, h.post.ten] : ["", "", "", "", "", ""]), (h.phrase || h.q || "").replace(/;/g, ","), h.type === "habla" ? h.eff : "", h.type === "habla" ? obsTxt(h.obs) : "", h.old ? n(h.old.cpps) : "", h.old ? h.old.eff : "", h.type === "idv" ? h.total : "", h.type === "idv" ? h.r.join(" ") : "", h.type === "edtv" ? h.fre : "", h.type === "edtv" ? h.int : "", h.type === "edtv" ? h.total : "", h.type === "edtv" ? h.fr.join(" ") : "", h.type === "edtv" ? h.in.join(" ") : ""]);
+  const rows = hist.map(h => [cfg.code || "", h.date, h.type === "cpps" ? "CPPS " + h.task + (h.task !== "vocal" && h.v === 3 && !h.trim ? " (sin recorte)" : "") : h.type === "habla" ? "Habla espontánea" : h.type === "sz" ? "s/" + (h.vz || "z") : h.type === "pasaje" ? "Pasaje " + (SND[h.snd] ? SND[h.snd][0] : h.snd) : h.type === "idv" ? "IDV-10 " + (h.stage === "fin" ? "final" : "inicio") : h.type === "edtv" ? "EDTV " + (h.stage === "fin" ? "final" : "inicio") : h.type === "iref" ? "Intensidad: referencia grabada" : h.type, h.file || "", h.type === "pasaje" ? (h.lo || "") + "–" + (h.hi || "") : "", n(h.jump), n(h.inst), n(h.rate), h.note || "", h.nU || "", h.nD || "", h.hys == null ? "" : n(Math.abs(h.hys)), n(h.cpps), n(h.f0), n(h.sd), h.label || "", n(h.rise), n(h.asp), n(h.secs), n(h.s), n(h.z), n(h.ratio), h.type === "sz" ? (h.vz ? "/" + h.vz + "/" : "/z/") : "", h.type === "vocales" ? VOW.filter(k => h.v[k]).map(k => k + " " + h.v[k][0] + "/" + h.v[k][1]).join(" ") : "", h.type === "vocales" && h.area != null ? n(h.area) : "", h.type === "vocales" && h.fcr != null ? n(h.fcr) : "", ...(h.type === "masaje" ? [n(h.pre.cpps), n(h.post.cpps), h.pre.f0, h.post.f0, h.pre.ten, h.post.ten] : ["", "", "", "", "", ""]), (h.phrase || h.q || "").replace(/;/g, ","), h.type === "habla" ? h.eff : "", h.type === "habla" ? obsTxt(h.obs) : "", h.old ? n(h.old.cpps) : "", h.old ? h.old.eff : "", h.type === "idv" ? h.total : "", h.type === "idv" ? h.r.join(" ") : "", h.type === "edtv" ? h.fre : "", h.type === "edtv" ? h.int : "", h.type === "edtv" ? h.total : "", h.type === "edtv" ? h.fr.join(" ") : "", h.type === "edtv" ? h.in.join(" ") : ""]);
   return [head, ...rows].map(r => r.join(";")).join("\n");
 }
 $("hCopy").addEventListener("click", async () => { try { await navigator.clipboard.writeText(histText()); $("hNote").textContent = "Copiado. Pegalo en WhatsApp o en un mail para tu fono."; } catch(e){ $("hNote").textContent = "No se pudo copiar."; } });
