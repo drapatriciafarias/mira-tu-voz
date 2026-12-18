@@ -393,7 +393,7 @@ h3.ch{font:700 16px "Red Hat Display",sans-serif;margin:16px 0 6px}
       <p class="note" id="hNote" style="margin-top:8px">Los registros quedan sólo en este dispositivo. El audio no se envía a ningún lado; sólo se guarda una grabación si la descargás vos (en Calidad o en Habla espontánea).</p>
     </div>
   </section>
-  <p class="foot"><button class="lnk" id="thBtn">Para el terapeuta: fundamentos y bibliografía</button><br><button class="lnk" id="credBtn2">Créditos y licencia</button></p>
+  <p class="foot"><button class="lnk" id="thBtn">Para el terapeuta: fundamentos y bibliografía</button><br><button class="lnk" id="credBtn2">Créditos y licencia</button><br><span style="font-size:12px;opacity:.6">Versión 1.1.2 · 18/12/2026</span></p>
 </main>
 
 <div class="over" id="startOv">
@@ -1204,6 +1204,7 @@ async function initMic(){
     const onBlock = d => {
       for (let i = 0; i < d.length; i++){ ring[ringPos] = d[i]; ringPos = (ringPos + 1) % ring.length; }
       if (rec) rec.push(d);
+      lastBlock = performance.now(); if (d[0] !== 0 || d[d.length >> 1] !== 0 || d[d.length - 1] !== 0) lastSignal = lastBlock;
     };
     /* captura en el hilo de audio (AudioWorklet): no se pierden muestras aunque la pantalla esté ocupada.
        Si el navegador no lo permite, se usa el método anterior (ScriptProcessor). */
@@ -2689,7 +2690,7 @@ $("goBtn").addEventListener("click", async () => {
 /* ---------- recuperar el micrófono al volver a la app ----------
    En iPhone, al salir de la app el sistema corta el micrófono. Al volver se intenta
    reactivarlo solo; si iOS pide un toque, aparece un botón para hacerlo sin cerrar la app. */
-let micReady = false, reviving = false, micBtn = null;
+let micReady = false, reviving = false, micBtn = null, lastBlock = 0, lastSignal = 0, wasHidden = false;
 function micAlive(){
   if (!actx || !micStream) return false;
   const tr = micStream.getAudioTracks()[0];
@@ -2715,20 +2716,33 @@ async function resetMic(){
   if (!(await initMic())) return;
   if (actx.state !== "running"){ try { await actx.resume(); } catch(e){} }
 }
-async function reviveMic(fromTap){
+const micFlowing = () => micAlive() && performance.now() - lastSignal < 2500;
+async function reviveMic(force){
   if (!micReady || reviving || document.hidden) return;
-  if (micAlive()){ hideMicBtn(); return; }
+  if (force !== true && micAlive()){ hideMicBtn(); return; }
   reviving = true;
   try {
-    if (actx && actx.state !== "closed" && actx.state !== "running"){ try { await actx.resume(); } catch(e){} }
-    if (!micAlive()) await resetMic();
+    if (force !== true && actx && actx.state !== "closed" && actx.state !== "running"){ try { await actx.resume(); } catch(e){} }
+    if (force === true || !micAlive()) await resetMic();
   } catch(e){}
+  lastSignal = performance.now();   /* se da 2,5 s de margen para que llegue sonido */
   reviving = false;
   if (micAlive()) hideMicBtn(); else showMicBtn();
 }
-document.addEventListener("visibilitychange", () => { if (!document.hidden) setTimeout(reviveMic, 400); });
-window.addEventListener("pageshow", () => setTimeout(reviveMic, 400));
+/* Al volver a la app, el iPhone a veces deja el micrófono «vivo» pero mudo.
+   Por eso, si la app estuvo en segundo plano, se rearma el micrófono desde cero. */
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden){ wasHidden = true; return; }
+  if (wasHidden){ wasHidden = false; setTimeout(() => reviveMic(true), 300); }
+});
+window.addEventListener("pagehide", () => { wasHidden = true; });
+window.addEventListener("pageshow", e => { if (e.persisted || wasHidden){ wasHidden = false; setTimeout(() => reviveMic(true), 300); } });
 window.addEventListener("focus", () => setTimeout(reviveMic, 400));
+/* Control cada segundo: si el micrófono no trae sonido, aparece el botón para reactivarlo. */
+setInterval(() => {
+  if (!micReady || reviving || document.hidden) return;
+  if (micFlowing()) hideMicBtn(); else showMicBtn();
+}, 1000);
 $("credBtn").addEventListener("click", () => { $("credOv").hidden = false; });
 $("credBtn2").addEventListener("click", () => { $("credOv").hidden = false; });
 const openTh = () => { $("credOv").hidden = true; $("thOv").hidden = false; $("thOv").querySelector(".card").scrollTop = 0; };
