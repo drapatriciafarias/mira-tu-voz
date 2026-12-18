@@ -1194,6 +1194,7 @@ async function initMic(){
   if (actx) return true;
   try {
     const stream = await navigator.mediaDevices.getUserMedia({audio: {echoCancellation: false, noiseSuppression: false, autoGainControl: false}}); micStream = stream;
+    stream.getAudioTracks().forEach(t => { t.addEventListener("ended", () => setTimeout(reviveMic, 300)); t.addEventListener("unmute", () => setTimeout(reviveMic, 300)); });
     actx = new (window.AudioContext || window.webkitAudioContext)(); sr = actx.sampleRate;
     const src = actx.createMediaStreamSource(stream);
     an = actx.createAnalyser(); an.fftSize = 2048; an.smoothingTimeConstant = 0; an.minDecibels = -110; an.maxDecibels = -20;
@@ -2683,7 +2684,51 @@ $("goBtn").addEventListener("click", async () => {
   await calibrate();
   $("startOv").hidden = true; renderHoy();
   sizeSpec(); requestAnimationFrame(loop);
+  micReady = true;
 });
+/* ---------- recuperar el micrófono al volver a la app ----------
+   En iPhone, al salir de la app el sistema corta el micrófono. Al volver se intenta
+   reactivarlo solo; si iOS pide un toque, aparece un botón para hacerlo sin cerrar la app. */
+let micReady = false, reviving = false, micBtn = null;
+function micAlive(){
+  if (!actx || !micStream) return false;
+  const tr = micStream.getAudioTracks()[0];
+  return actx.state === "running" && !!tr && tr.readyState === "live" && !tr.muted;
+}
+function showMicBtn(){
+  if (!micBtn){
+    micBtn = document.createElement("button");
+    micBtn.className = "b p"; micBtn.type = "button";
+    micBtn.textContent = "🎤 Tocá acá para reactivar el micrófono";
+    micBtn.style.cssText = "position:fixed;left:50%;bottom:calc(16px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:9999;box-shadow:0 4px 16px rgba(0,0,0,.3);max-width:92vw";
+    micBtn.addEventListener("click", () => { micBtn.textContent = "Reactivando…"; reviveMic(true); });
+    document.body.appendChild(micBtn);
+  }
+  micBtn.textContent = "🎤 Tocá acá para reactivar el micrófono"; micBtn.hidden = false;
+}
+function hideMicBtn(){ if (micBtn) micBtn.hidden = true; }
+async function resetMic(){
+  try { cancel(); } catch(e){ rec = null; }
+  try { if (micStream) micStream.getTracks().forEach(t => t.stop()); } catch(e){}
+  try { if (actx) await actx.close(); } catch(e){}
+  actx = null; micStream = null; ringPos = 0;
+  if (!(await initMic())) return;
+  if (actx.state !== "running"){ try { await actx.resume(); } catch(e){} }
+}
+async function reviveMic(fromTap){
+  if (!micReady || reviving || document.hidden) return;
+  if (micAlive()){ hideMicBtn(); return; }
+  reviving = true;
+  try {
+    if (actx && actx.state !== "closed" && actx.state !== "running"){ try { await actx.resume(); } catch(e){} }
+    if (!micAlive()) await resetMic();
+  } catch(e){}
+  reviving = false;
+  if (micAlive()) hideMicBtn(); else showMicBtn();
+}
+document.addEventListener("visibilitychange", () => { if (!document.hidden) setTimeout(reviveMic, 400); });
+window.addEventListener("pageshow", () => setTimeout(reviveMic, 400));
+window.addEventListener("focus", () => setTimeout(reviveMic, 400));
 $("credBtn").addEventListener("click", () => { $("credOv").hidden = false; });
 $("credBtn2").addEventListener("click", () => { $("credOv").hidden = false; });
 const openTh = () => { $("credOv").hidden = true; $("thOv").hidden = false; $("thOv").querySelector(".card").scrollTop = 0; };
